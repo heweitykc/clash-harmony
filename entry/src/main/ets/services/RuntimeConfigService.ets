@@ -45,7 +45,7 @@ export class RuntimeConfigService {
 
       const runtimeDir: string = `${context.filesDir}/${RUNTIME_DIR_NAME}`;
       await RuntimeConfigService.ensureDir(runtimeDir);
-      const runtimePath: string = `${runtimeDir}/${RUNTIME_CONFIG_NAME}`;
+      const runtimePath: string = RuntimeConfigService.getRuntimeConfigPath(context);
       const runtimeText: string = await RuntimeConfigService.normalize(resolved.text);
       await RuntimeConfigService.writeText(runtimePath, runtimeText);
 

@@ -236,7 +236,7 @@ assert.match(indexSource, /TrafficPollerService\.stop\(\);\s*\n\s*this\.stopHome
 
 // Monolithic Index.ets — Native Bridge section inline
 
-const runtimeFailureBlock = indexSource.match(/if \(!runtime\.ok\) \{[\s\S]*?return;\n    \}/);
+const runtimeFailureBlock = indexSource.match(/if \(!runtime\.ok\) \{[\s\S]*?return;\s*\}/);
 assert.ok(runtimeFailureBlock, 'runtime failure block should exist');
 assert.ok(
   !runtimeFailureBlock[0].includes("this.currentTab = 'profiles'"),
@@ -244,7 +244,7 @@ assert.ok(
 );
 
 // Verify toggleVpn has key operations in correct order
-assert.match(indexSource, /VpnService\.start\(runtime\.configPath\)/);
+assert.match(indexSource, /VpnService\.start\(\)/);
 assert.match(indexSource, /VpnService\.stop\(\)/);
 assert.match(indexSource, /MihomoControllerService\.waitForVersion\(/);
 assert.match(indexSource, /CoreBridgeService\.markControllerReady\(true,/);
@@ -274,7 +274,8 @@ assert.match(trafficPollerSource, /uploadTotal/);
 assert.match(trafficPollerSource, /controllerAvailable/);
 assert.match(trafficPollerSource, /hasBaseline/);
 assert.match(localFileImportSource, /picker\.DocumentViewPicker/);
-assert.match(localFileImportSource, /fileIo\.readText\(uri\)/);
+assert.match(localFileImportSource, /fileIo\.open\(uri, fileIo\.OpenMode\.READ_ONLY\)/);
+assert.doesNotMatch(localFileImportSource, /fileIo\.readText\(uri\)/);
 assert.match(localFileImportSource, /importFromContent\(context, content, uri\)/);
 
 // TunForwarder C++ assertions
@@ -291,7 +292,9 @@ assert.match(converterSource, /MATCH,Proxy/);
 assert.match(converterSource, /findHostPortSeparator/);
 assert.match(converterSource, /cleanHost/);
 assert.match(converterSource, /BASIC_URL_SAFE/);
-assert.match(vpnServiceSource, /startVpnExtensionAbility\(createVpnWant\(configPath\)\)/);
+assert.match(vpnServiceSource, /bundleName: bundleManager\.getBundleInfoForSelfSync\([^)]+\)\.name/);
+assert.match(vpnServiceSource, /startVpnExtensionAbility\(createVpnWant\(\)\)/);
+assert.match(vpnExtensionSource, /RuntimeConfigService\.getRuntimeConfigPath\(this\.context\)/);
 assert.match(vpnServiceSource, /stopVpnExtensionAbility\(createVpnWant\(\)\)/);
 assert.match(vpnServiceSource, /protectSocket/);
 assert.match(vpnServiceSource, /nativeCore\.protectSocket/);

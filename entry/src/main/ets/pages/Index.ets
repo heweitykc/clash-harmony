@@ -21,8 +21,11 @@ import {
   TrafficPollerService,
   TrafficSnapshot
 } from '../services/TrafficPollerService';
-import { VpnService } from '../services/VpnService';
+import { VpnService, VpnStartResult } from '../services/VpnService';
 import { TcpDelayTestService } from '../services/TcpDelayTestService';
+
+// 动态文案在 Text 渲染时读取 @State，避免 @Builder 按值传参后保留旧值。
+type DisplayText = string | (() => string);
 
 interface NavItem {
   key: string;
@@ -279,19 +282,18 @@ struct Index {
       this.statusMessage = '正在启动 VPN...';
 
       hilog.info(LOG_DOMAIN, LOG_TAG, 'toggleVpn: calling VpnService.start');
-      const started: boolean = await VpnService.start(runtime.configPath);
-      hilog.info(LOG_DOMAIN, LOG_TAG, 'toggleVpn: VpnService.start returned %{public}s', started ? 'true' : 'false');
+      const startResult: VpnStartResult = await VpnService.start();
+      this.statusMessage = startResult.message;
+      hilog.info(LOG_DOMAIN, LOG_TAG, 'toggleVpn: VpnService.start returned %{public}s', startResult.message);
 
-      if (!started) {
+      if (!startResult.ok) {
         this.vpnTunnelActive = false;
         this.clearProxyHealthState();
         this.summary = CoreService.createSummary(this.profileState, false);
-        this.statusMessage = 'VPN 启动失败：模拟器可能不支持 VPN Extension，请使用真机';
         this.recordLog('warn', this.statusMessage);
         return;
       }
 
-      this.statusMessage = 'VPN 已启动，等待核心...';
       this.coreBridgeState = CoreBridgeService.getState();
       hilog.info(LOG_DOMAIN, LOG_TAG, 'toggleVpn: waiting for controller');
       const controllerReady: ControllerStatus = await MihomoControllerService.waitForVersion(3, 800);
@@ -550,8 +552,10 @@ struct Index {
     this.statusMessage = '请选择本地 YAML 或订阅文本文件...';
     const context = getContext(this) as common.Context;
     const result: FileImportResult = await LocalFileImportService.pickAndImport(context);
-    this.applyProfileState(result.state);
-    await this.refreshProxyNodes(result.state);
+    if (result.ok) {
+      this.applyProfileState(result.state);
+      await this.refreshProxyNodes(result.state);
+    }
     this.statusMessage = result.message;
     this.syncHomeRuntimeFields();
     this.recordLog(result.ok ? 'info' : 'warn', result.message);
@@ -1635,10 +1639,11 @@ struct Index {
   }
 
   @Builder
-  private Metric(label: string, value: string) {
+  private Metric(label: string, value: DisplayText) {
     Column() {
       Text(label).fontSize(12).fontColor('#64748B')
-      Text(value).fontSize(16).fontWeight(FontWeight.Bold).fontColor('#0F172A').margin({ top: 4 })
+      Text(typeof value === 'string' ? value : value())
+        .fontSize(16).fontWeight(FontWeight.Bold).fontColor('#0F172A').margin({ top: 4 })
     }
     .layoutWeight(1).padding(10).backgroundColor('#F8FAFC')
     .borderRadius(8).border({ width: 1, color: '#E2E8F0' })
@@ -1675,9 +1680,9 @@ struct Index {
   }
 
   @Builder
-  private SectionTitle(title: string, action: string) {
+  private SectionTitle(title: DisplayText, action: string) {
     Row() {
-      Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor('#0F172A')
+      Text(typeof title === 'string' ? title : title()).fontSize(15).fontWeight(FontWeight.Bold).fontColor('#0F172A')
       if (action.length > 0) {
         Text(action).fontSize(12).fontColor('#2563EB').onClick(() => { this.handleSectionAction(action) })
       }
@@ -2026,12 +2031,15 @@ struct Index {
             .onClick(() => { this.importFromClipboard() })
         }
 
+        Text(this.statusMessage)
+          .width('100%').fontSize(12).fontColor('#475569').textAlign(TextAlign.Center)
+
         if (this.showImportPanel) { this.ImportPanel() }
 
         Column({ space: 8 }) {
-          this.SectionTitle(`配置列表 · ${this.profileState.items.length}`, '全量更新')
+          this.SectionTitle(() => `配置列表 · ${this.profileState.items.length}`, '全量更新')
           if (this.profileState.items.length === 0) {
-            this.EmptyState('还没有配置', '先导入一个订阅 URL，后续会接入本地 YAML 和备份包。')
+            this.EmptyState('还没有配置', '可导入本地 YAML 文件、订阅 URL 或剪贴板内容。')
           } else {
             ForEach(this.profileState.items, (item: ClashProfile) => {
               this.ProfileRow(item)
@@ -2043,9 +2051,9 @@ struct Index {
         Column({ space: 10 }) {
           this.SectionTitle('配置摘要', '')
           Row({ space: 8 }) {
-            this.Metric('订阅', `${this.profileState.items.length}`)
-            this.Metric('节点', `${this.proxyNodes.length}`)
-            this.Metric('运行配置', this.liveRuntimeConfigState)
+            this.Metric('配置', () => `${this.profileState.items.length}`)
+            this.Metric('节点', () => `${this.proxyNodes.length}`)
+            this.Metric('运行配置', () => this.liveRuntimeConfigState)
           }
         }
         .padding(12).backgroundColor('#FFFFFF').borderRadius(8).border({ width: 1, color: '#DBE3EF' })

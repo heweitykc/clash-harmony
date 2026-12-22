@@ -3,11 +3,11 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { VpnExtensionAbility, vpnExtension } from '@kit.NetworkKit';
 import { CoreBridgeService, CoreBridgeState } from '../services/CoreBridgeService';
 import { ControllerStatus, MihomoControllerService } from '../services/MihomoControllerService';
+import { RuntimeConfigService } from '../services/RuntimeConfigService';
 import nativeCore from 'libentry.so';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'ClashVpnExtension';
-const PARAM_CONFIG_PATH: string = 'configPath';
 
 export default class ClashVpnExtensionAbility extends VpnExtensionAbility {
   private connection?: vpnExtension.VpnConnection;
@@ -15,7 +15,7 @@ export default class ClashVpnExtensionAbility extends VpnExtensionAbility {
   private configPath: string = '';
   private starting: boolean = false;
 
-  onCreate(want: Want): void {
+  onCreate(_want: Want): void {
     hilog.info(DOMAIN, TAG, 'VPN extension created');
     this.connection = vpnExtension.createVpnConnection(this.context);
     try {
@@ -23,30 +23,19 @@ export default class ClashVpnExtensionAbility extends VpnExtensionAbility {
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'Socket protection setup check: %{public}s', JSON.stringify(err));
     }
-    this.captureWant(want);
+    // 低版本系统首次启动 VPN 时不传递 Want.parameters，和写入端共用运行配置路径。
+    this.configPath = RuntimeConfigService.getRuntimeConfigPath(this.context);
     this.startTunnel();
   }
 
-  onRequest(want: Want, startId: number): void {
+  onRequest(_want: Want, startId: number): void {
     hilog.info(DOMAIN, TAG, 'VPN extension requested: %{public}d', startId);
-    this.captureWant(want);
     this.startTunnel();
   }
 
   onDestroy(): void {
     hilog.info(DOMAIN, TAG, 'VPN extension destroyed');
     this.stopTunnel();
-  }
-
-  private captureWant(want: Want): void {
-    if (!want.parameters) {
-      return;
-    }
-
-    const value: Object | undefined = want.parameters[PARAM_CONFIG_PATH];
-    if (typeof value === 'string') {
-      this.configPath = value;
-    }
   }
 
   private async startTunnel(): Promise<void> {

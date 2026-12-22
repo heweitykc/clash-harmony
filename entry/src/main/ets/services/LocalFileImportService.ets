@@ -1,4 +1,6 @@
 import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { ClashProfile, createLocalProfile, ProfileState } from '../models/Profile';
 import { ClashConfigParserService, ParsedProxyNode } from './ClashConfigParserService';
@@ -14,6 +16,7 @@ export interface FileImportResult {
 export class LocalFileImportService {
   static async pickAndImport(context: common.Context): Promise<FileImportResult> {
     const state: ProfileState = await ProfileStore.load(context);
+    let action: string = '选择文件';
     try {
       const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(context);
       const uris: string[] = await documentPicker.select({
@@ -25,10 +28,33 @@ export class LocalFileImportService {
       }
 
       const uri: string = uris[0];
-      const content: string = await fileIo.readText(uri);
-      return LocalFileImportService.importFromContent(context, content, uri);
+      action = '读取文件';
+      const content: string = await LocalFileImportService.readPickedFile(uri);
+      action = '导入配置';
+      return await LocalFileImportService.importFromContent(context, content, uri);
     } catch (err) {
-      return LocalFileImportService.failure('本地文件导入失败，请确认文件可访问且为文本 YAML', state);
+      const code: number = (err as BusinessError).code;
+      const detail: string = typeof code === 'number' ? `（错误码 ${code}）` : '';
+      return LocalFileImportService.failure(`${action}失败${detail}`, state);
+    }
+  }
+
+  private static async readPickedFile(uri: string): Promise<string> {
+    // readText 只接受沙箱路径，选择器返回的 URI 需通过 open 读取。
+    const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+    try {
+      const buffer: ArrayBuffer = new ArrayBuffer(64 * 1024);
+      const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+      const parts: string[] = [];
+      let count: number = await fileIo.read(file.fd, buffer);
+      while (count > 0) {
+        parts.push(decoder.decodeToString(new Uint8Array(buffer, 0, count), { stream: true }));
+        count = await fileIo.read(file.fd, buffer);
+      }
+      parts.push(decoder.decodeToString(new Uint8Array(0)));
+      return parts.join('');
+    } finally {
+      await fileIo.close(file);
     }
   }
 
@@ -47,7 +73,7 @@ export class LocalFileImportService {
     const dir: string = `${context.filesDir}/profiles`;
     await LocalFileImportService.ensureDir(dir);
     const path: string = `${dir}/${uid}.yaml`;
-    await LocalFileImportService.writeText(path, converted.text);
+    const bytesWritten: number = await LocalFileImportService.writeText(path, converted.text);
 
     const nodes: ParsedProxyNode[] = ClashConfigParserService.parseProxyNodes(converted.text);
     const profileName: string = LocalFileImportService.cleanFileName(fileName);
@@ -55,7 +81,7 @@ export class LocalFileImportService {
       profileName,
       path,
       nodes.length,
-      LocalFileImportService.formatBytes(converted.text.length)
+      LocalFileImportService.formatBytes(bytesWritten)
     );
     const nextState: ProfileState = await ProfileStore.replace(context, profile);
 
@@ -89,7 +115,7 @@ export class LocalFileImportService {
     const dir: string = `${context.filesDir}/profiles`;
     await LocalFileImportService.ensureDir(dir);
     const path: string = `${dir}/${uid}.yaml`;
-    await LocalFileImportService.writeText(path, yaml);
+    const bytesWritten: number = await LocalFileImportService.writeText(path, yaml);
 
     const nodes: ParsedProxyNode[] = ClashConfigParserService.parseProxyNodes(yaml);
     const name: string = profileName.length > 0 ? profileName : '本地文件';
@@ -97,7 +123,7 @@ export class LocalFileImportService {
       name,
       path,
       nodes.length,
-      LocalFileImportService.formatBytes(yaml.length)
+      LocalFileImportService.formatBytes(bytesWritten)
     );
     const nextState: ProfileState = await ProfileStore.replace(context, profile);
 
@@ -135,11 +161,11 @@ export class LocalFileImportService {
     }
   }
 
-  private static async writeText(path: string, text: string): Promise<void> {
+  private static async writeText(path: string, text: string): Promise<number> {
     let file: fileIo.File | undefined = undefined;
     try {
       file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
-      await fileIo.write(file.fd, text);
+      return await fileIo.write(file.fd, text);
     } finally {
       if (file) {
         try {

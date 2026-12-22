@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "io.github.clashharmony.app",
+    "bundleName": "com.hewei.clash",
     "vendor": "clash-harmony",
     "versionCode": 1000000,
     "versionName": "0.1.0",

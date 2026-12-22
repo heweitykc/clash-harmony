@@ -1,35 +1,38 @@
-import { Want } from '@kit.AbilityKit';
+import { bundleManager, Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { vpnExtension } from '@kit.NetworkKit';
 import nativeCore from 'libentry.so';
 
-const BUNDLE_NAME: string = 'io.github.clashharmony.app';
 const VPN_ABILITY_NAME: string = 'ClashVpnExtensionAbility';
-function createVpnWant(configPath?: string): Want {
-  const want: Want = {
-    bundleName: BUNDLE_NAME,
+
+export interface VpnStartResult {
+  ok: boolean;
+  message: string;
+}
+
+function createVpnWant(): Want {
+  return {
+    bundleName: bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name,
     abilityName: VPN_ABILITY_NAME
   };
-  if (configPath && configPath.length > 0) {
-    want.parameters = {
-      configPath: configPath
-    };
-  }
-  return want;
 }
 
 export class VpnService {
-  static async start(configPath: string): Promise<boolean> {
+  static async start(): Promise<VpnStartResult> {
     try {
       const result = await Promise.race([
-        vpnExtension.startVpnExtensionAbility(createVpnWant(configPath)),
+        vpnExtension.startVpnExtensionAbility(createVpnWant()),
         VpnService.timeout(5000)
       ]);
       if (result === 'timeout') {
-        return false;
+        return { ok: false, message: 'VPN 启动超时，请检查系统 VPN 授权状态' };
       }
-      return true;
+      return { ok: true, message: 'VPN 已启动，等待核心...' };
     } catch (err) {
-      return false;
+      const code: number = (err as BusinessError).code;
+      const reason: string = code === 16000001 ? '未找到 VPN 扩展' : 'VPN 启动失败';
+      const detail: string = typeof code === 'number' ? `（错误码 ${code}）` : '';
+      return { ok: false, message: reason + detail };
     }
   }
 
